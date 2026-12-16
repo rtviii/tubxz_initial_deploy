@@ -134,6 +134,62 @@ in `nginx.conf`, or raise the per-visitor rate.
 If you enable the HTTPS server block, it carries the same limits (they are
 already in the commented block).
 
+## Visit statistics
+
+How many visits the site gets and from which countries, counted by a self-hosted
+[Umami](https://umami.is) (two extra containers, `umami` and `umami-db`). It sets
+no cookies and nothing leaves this host. It is optional and the site never depends
+on it: with the containers off or down, the only effect is that visits are not
+counted.
+
+Switching it on takes two steps, because the website's id only exists once Umami is
+running.
+
+1. Make sure `.env` has `COMPOSE_PROFILES=stats` (it is in `.env.example`; add the
+   line to an older `.env`) and run `./setup.sh`. The script generates the three
+   Umami secrets into `.env` and starts the two containers. Never change
+   `UMAMI_DB_PASSWORD` afterwards.
+2. Open the dashboard. It listens on this machine only, port 3900, so from your own
+   computer:
+
+   ```bash
+   ssh -L 3900:localhost:3900 <this host>
+   ```
+
+   then http://localhost:3900. Log in as `admin` / `umami`; it asks for a new
+   password at once. Under Websites, add a website (any name, the site's host name
+   as domain) and copy its Website ID into `.env`:
+
+   ```
+   UMAMI_WEBSITE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+   ```
+
+   then `docker compose up -d frontend`.
+
+To check: `curl -s http://localhost/visits.js` prints a short loader script with the
+id in it (and `/* visit counting is off */` while the id is missing or malformed).
+Open the site in a browser and the visit appears under Realtime in the dashboard
+within a few seconds. Browsers that send Do Not Track are not counted, and neither
+are most ad-blocker users, so the numbers are a lower bound.
+
+Countries come from the visitor's address, which Umami reads from the leftmost entry
+of `X-Forwarded-For`. nginx here sets that header. If another proxy sits in front of
+this nginx it has to pass the header on as well (the same condition as for the rate
+limit above), otherwise every visit is located at the proxy. On a laptop every visit
+comes from a private address and has no country.
+
+To let other people see the numbers without an account, create a share URL for the
+website in the dashboard. That link points at the dashboard, so it only works for
+people who can reach it: either set `UMAMI_DASHBOARD_BIND=0.0.0.0:3900` in `.env`
+(plain HTTP on that port) or give it a host name of its own with a `server` block
+in `nginx/nginx.conf`. Serving the dashboard under a path of the main site (such as
+`/umami`) does not work with Umami's published image.
+
+To switch counting off, empty `UMAMI_WEBSITE_ID` and run `docker compose up -d
+frontend`. To remove Umami, take `stats` out of `COMPOSE_PROFILES` and run
+`./setup.sh`; the collected data stays in the `umami_db` volume. `./setup.sh --hard`
+deletes it with everything else.
+
 ## Services
 
 | Service   | Purpose                                | Ports                  |
@@ -144,6 +200,8 @@ already in the commented block).
 | nginx     | Reverse proxy                          | 80, 443                |
 | bootstrap | One-time DB init + data collection     | none                   |
 | scheduler | Weekly cron for new PDB structures     | none                   |
+| umami     | Visit statistics (optional)            | 127.0.0.1:3900         |
+| umami-db  | Postgres for umami (optional)          | internal               |
 
 All traffic goes through nginx: `/api/*` routes to the backend, everything
 else to the frontend.

@@ -15,7 +15,7 @@ fi
 # --- --hard flag: nuke everything and start fresh ---
 if [ "$1" = "--hard" ]; then
     echo "This will:"
-    echo "  - Stop and remove all containers and volumes (neo4j data, logs, etc.)"
+    echo "  - Stop and remove all containers and volumes (neo4j data, logs, visit statistics, etc.)"
     echo "  - Delete locally-cloned source repos (if present)"
     echo "  - Move .env to .trash/ (recoverable)"
     echo ""
@@ -26,7 +26,7 @@ if [ "$1" = "--hard" ]; then
     fi
 
     echo "Tearing down containers and volumes..."
-    cd "$SCRIPT_DIR" && docker compose down -v 2>/dev/null || true
+    cd "$SCRIPT_DIR" && docker compose --profile stats down -v 2>/dev/null || true
 
     echo "Removing local source dirs (if any)..."
     rm -rf "$SCRIPT_DIR/tubulinxyz_src" "$SCRIPT_DIR/tubulinxyz_fend_src"
@@ -104,6 +104,30 @@ if [ "$SECRET_KEY" = "changeme" ]; then
     echo "Generated random SECRET_KEY."
 fi
 
+# Visit statistics (Umami) are on when COMPOSE_PROFILES contains "stats". Its three
+# secrets are generated once and kept in .env. UMAMI_DB_PASSWORD must never change
+# after the first start: the database volume keeps the value it was created with.
+STATS_ON=false
+if [[ ",${COMPOSE_PROFILES}," == *",stats,"* ]]; then
+    STATS_ON=true
+    for var in UMAMI_APP_SECRET UMAMI_DB_PASSWORD UMAMI_2FA_KEY; do
+        if [ -z "${!var}" ]; then
+            val=$(openssl rand -hex 32)
+            if grep -q "^${var}=" "$ENV_FILE"; then
+                sed -i.bak "s/^${var}=.*/${var}=${val}/" "$ENV_FILE"
+                rm -f "$ENV_FILE.bak"
+            else
+                # make sure the value starts on a line of its own
+                [ -n "$(tail -c1 "$ENV_FILE")" ] && echo >> "$ENV_FILE"
+                printf '%s=%s\n' "$var" "$val" >> "$ENV_FILE"
+            fi
+            export "$var=$val"
+            echo "Generated $var."
+        fi
+    done
+    chmod 600 "$ENV_FILE"
+fi
+
 # Soft warn if no LLM key is set. The catalogue + structure pages work
 # without it; only the natural-language search bar will 502.
 if [ -z "$OPENROUTER_API_KEY" ] && [ -z "$OPENAI_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
@@ -146,13 +170,16 @@ if [ "$USE_LOCAL" = true ]; then
     rsync -a --exclude='.git' --exclude='node_modules' --exclude='.next' \
               "$LOCAL_FRONTEND/" "$SCRIPT_DIR/tubulinxyz_fend_src/"
 
-    docker compose -f docker-compose.yml -f docker-compose.dev.yml down
+    docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile stats down
     docker compose -f docker-compose.yml -f docker-compose.dev.yml build
     docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 else
     echo "Pulling pre-built images from registry..."
     docker compose pull
-    docker compose down
+    # `down` names the stats profile so that the Umami containers are also stopped on
+    # the run after "stats" was taken out of COMPOSE_PROFILES; `up` starts them only
+    # when the profile is on.
+    docker compose --profile stats down
     docker compose up -d
 fi
 
@@ -163,6 +190,14 @@ elif [ -n "$ANTHROPIC_API_KEY" ]; then
     LLM_STATUS="enabled (Anthropic direct)"
 else
     LLM_STATUS="DISABLED (no API key set; search bar will 502)"
+fi
+
+if [ "$STATS_ON" = true ] && [ -n "$UMAMI_WEBSITE_ID" ]; then
+    STATS_STATUS="counting; dashboard on ${UMAMI_DASHBOARD_BIND:-127.0.0.1:3900}"
+elif [ "$STATS_ON" = true ]; then
+    STATS_STATUS="running, NOT counting yet: set UMAMI_WEBSITE_ID (README, Visit statistics)"
+else
+    STATS_STATUS="off (COMPOSE_PROFILES has no \"stats\")"
 fi
 
 cat <<EOF
@@ -182,6 +217,7 @@ cat <<EOF
   STATUS
     Site         http://localhost/
     LLM search   ${LLM_STATUS}
+    Visit stats  ${STATS_STATUS}
     Bootstrap    first run takes ~2-3h; catalogue fills incrementally
 
   MONITOR

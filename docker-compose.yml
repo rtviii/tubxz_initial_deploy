@@ -161,6 +161,11 @@ services:
   frontend:
     image: ${FRONTEND_IMAGE:-ghcr.io/rtviii/tubulinxyz-frontend:latest}
     pull_policy: ${FRONTEND_PULL_POLICY:-always}
+    environment:
+      # Visit counting (frontend >= 0.3.0), read when a page is requested. With no
+      # website id the site loads no tracker and nothing is counted.
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
     depends_on:
       backend:
         condition: service_healthy
@@ -199,6 +204,72 @@ services:
         limits:
           memory: 128M
 
+  # Visit statistics (Umami, self-hosted): how many visits and from which countries.
+  # No cookies, and nothing leaves this host. Both services start only when
+  # COMPOSE_PROFILES in .env contains "stats". The site never depends on them:
+  # nginx looks umami up per request, so if they are down or switched off the only
+  # effect is that visits are not counted. See "Visit statistics" in the README.
+  umami-db:
+    image: postgres:15-alpine
+    profiles: [stats]
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD:-}
+    volumes:
+      - umami_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umami -d umami"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  umami:
+    image: ${UMAMI_IMAGE:-ghcr.io/umami-software/umami:3.5.1}
+    profiles: [stats]
+    environment:
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:-}@umami-db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET:-}
+      TWO_FACTOR_ENCRYPTION_KEY: ${UMAMI_2FA_KEY:-}
+      # No version checks and no usage reports back to Umami's authors.
+      DISABLE_TELEMETRY: 1
+      DISABLE_UPDATES: 1
+    # The dashboard. Bound to this machine only by default; see the README for how
+    # to reach it. The tracker itself goes through nginx (/u/), not through this port.
+    ports:
+      - "${UMAMI_DASHBOARD_BIND:-127.0.0.1:3900}:3000"
+    # Start order only, on purpose: umami exits if the database is not up yet and the
+    # restart policy brings it back, so its health can never hold up `compose up`.
+    depends_on:
+      - umami-db
+    init: true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/heartbeat || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
   # Manual ingest service (kept for ad-hoc CLI access)
   ingest:
     image: ${BACKEND_IMAGE:-ghcr.io/rtviii/tubulinxyz:latest}
@@ -225,3 +296,4 @@ volumes:
   neo4j_data:
   neo4j_logs:
   ingest_logs:
+  umami_db:
