@@ -93,6 +93,16 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
+      # Assistant loop only; empty -> the loop uses OPENAI_MODEL.
+      OPENAI_ASSISTANT_MODEL: ${OPENAI_ASSISTANT_MODEL:-}
+      # Assistant-loop tuning (backend >= 0.3.0). EXTRA_BODY is a JSON object merged
+      # into every LLM request; quoted so YAML never reads the braces as a mapping.
+      OPENAI_EXTRA_BODY: "${OPENAI_EXTRA_BODY:-}"
+      OPENAI_MAX_TOKENS: ${OPENAI_MAX_TOKENS:-}
+      OPENAI_TIMEOUT_SECONDS: ${OPENAI_TIMEOUT_SECONDS:-}
+      # Whole-question time limit and repeat-answer cache lifetime; empty -> defaults.
+      ASSISTANT_BUDGET_SECONDS: ${ASSISTANT_BUDGET_SECONDS:-}
+      ASSISTANT_CACHE_TTL_SECONDS: ${ASSISTANT_CACHE_TTL_SECONDS:-}
       OPENROUTER_REFERER: ${OPENROUTER_REFERER:-}
       OPENROUTER_APP_TITLE: ${OPENROUTER_APP_TITLE:-}
     volumes:
