@@ -28,7 +28,7 @@ memory and download speed).
 5. Frontend + nginx come up -- site is browsable immediately
 6. A `bootstrap` service runs in the background:
    - Creates database constraints and indexes
-   - Downloads ~809 tubulin structures from PDB
+   - Downloads ~814 tubulin structures (entries with fewer than 50 chains) from PDB
    - Runs the ETL pipeline (classification, alignment, binding sites)
    - Uploads everything to Neo4j
 7. Structures appear in the catalogue as they are uploaded
@@ -249,6 +249,22 @@ resumable and a no-op once every entry is current. Progress:
 ```bash
 docker compose logs -f bootstrap | grep -E "Re-extracted|Failed to re-extract|Done:"
 ```
+
+### After 0.3.0: entries with 50 or more chains are removed
+
+Entries with 50 or more polymer chains (lattice and axoneme reconstructions, up to
+1500 chains) are no longer collected: they took hours to extract and held up
+everything queued behind them. On the first start after the upgrade the `bootstrap`
+service also deletes the ones an earlier image ingested, from Neo4j and from disk:
+each such entry's folder under `TUBETL_DATA_HOST` is removed whole. In December 2026
+that was 55 entries and about 7 GB. Nothing else in the data directory is touched,
+and the step is a no-op afterwards. To see the list without deleting anything:
+
+```bash
+docker compose run --rm ingest prune-over-limit --dry-run
+```
+
+The limit is `MAX_CHAINS` in the backend's `lib/etl/constants.py`.
 
 To completely start over:
 
