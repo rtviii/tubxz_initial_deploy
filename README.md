@@ -250,7 +250,17 @@ resumable and a no-op once every entry is current. Progress:
 docker compose logs -f bootstrap | grep -E "Re-extracted|Failed to re-extract|Done:"
 ```
 
-### After 0.3.0: entries with 50 or more chains are removed
+### Upgrading to 0.3.1: binding means a contact; large entries are removed
+
+Set both image tags in `.env` to 0.3.1 and run `./setup.sh`.
+
+From 0.3.1 a ligand or partner protein counts as bound to a chain only where it
+makes at least one typed contact; being within 5 A is no longer enough. On the first
+start the `bootstrap` service adds a contact count to the binding edges already in
+Neo4j (seconds, no downloads). Coming from 0.3.0 that is all. Coming from 0.2.x the
+entries have no typed contacts yet, so binding sites and ligand filters are empty for
+an entry until the re-extraction described above has redone it; they fill in over
+that one to two hours.
 
 Entries with 50 or more polymer chains (lattice and axoneme reconstructions, up to
 1500 chains) are no longer collected: they took hours to extract and held up
