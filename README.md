@@ -109,7 +109,32 @@ The host needs outbound HTTPS to `llm.ai.e-infra.cz`.
 
 If e-INFRA retires `gemma4`, the backend falls back to `OPENAI_MODEL` on its
 own; answers get slower (10-15 s instead of 3-5 s). Set
-`OPENAI_ASSISTANT_MODEL=qwen3.8-27b` and restart the backend to fix that.
+`OPENAI_ASSISTANT_MODEL=qwen3.8-27b` and apply it as described below.
+
+### Changing the key or any other setting
+
+Settings are not part of the images. They are read from `.env` when a container is
+created, so a new key needs no new image and no re-deploy:
+
+1. Edit the line in `.env` (for a new key: `OPENAI_API_KEY=...`).
+2. Recreate the backend, which is the only container that receives the LLM settings:
+
+   ```bash
+   docker compose up -d backend
+   ```
+
+The site is back within a few seconds; the database and the other containers are not
+touched. `docker compose restart backend` is not enough: it restarts the container
+with the values it was created with. `./setup.sh` also works, but restarts everything.
+
+To check the key afterwards (200 means it is accepted, 401 that it is not):
+
+```bash
+docker compose exec backend sh -c 'curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $OPENAI_API_KEY" "${OPENAI_BASE_URL%/}/models"'
+```
+
+If the site answers 502 on `/api/` after the backend was recreated, nginx is still
+pointing at the old container: `docker compose restart nginx`.
 
 Optional tuning, all with working defaults: `OPENAI_MAX_TOKENS`,
 `OPENAI_TIMEOUT_SECONDS`, `ASSISTANT_BUDGET_SECONDS` (time limit per question,
