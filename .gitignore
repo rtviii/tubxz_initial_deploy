@@ -4,3 +4,4 @@ tubulinxyz_src/
 tubulinxyz_fend_src/
 .trash/
 .claude/
+nginx/local/*.conf

@@ -153,11 +153,45 @@ again in a minute" message. Request bodies on these endpoints are capped at
 
 If another proxy sits in front of this nginx, every request arrives from the
 proxy's address and the per-visitor limit becomes a second site-wide limit of
-10 a minute. Either set `real_ip_header` and `set_real_ip_from` for that proxy
-in `nginx.conf`, or raise the per-visitor rate.
+10 a minute. The next section says how to tell and what to set.
 
 If you enable the HTTPS server block, it carries the same limits (they are
 already in the commented block).
+
+## Behind another proxy
+
+To see whether there is one, open the site from two different computers and look at
+the first and the last field of nginx's log lines:
+
+```bash
+docker compose logs --no-log-prefix --tail 20 nginx
+```
+
+The first field is the address nginx sees; the last, in quotes, is what a proxy
+reported in `X-Forwarded-For`. Different first fields and `"-"` at the end: no proxy,
+nothing to do. The same first field for everyone: there is a proxy at that address.
+
+In that case create `nginx/local/realip.conf` with the address from the first field
+(a range such as `10.0.0.0/24` works too):
+
+```
+set_real_ip_from 10.0.0.5;
+real_ip_header X-Forwarded-For;
+```
+
+and run `docker compose restart nginx`. The first field now shows the visitors'
+own addresses, and the rate limit counts per visitor again. Name only the proxy
+there: whoever is listed can claim any address. Files in `nginx/local/` are not in
+git, so `git pull` leaves them alone.
+
+If the first field is a `172.x.x.x` address, the proxy runs on this same host and
+reaches nginx through Docker. Use `set_real_ip_from 172.16.0.0/12;`, because the exact
+address can change when the stack is recreated.
+
+If the last field is `"-"` as well, the proxy does not pass the visitor's address
+on. It has to be configured to send `X-Forwarded-For`; until then the limit and the
+visit statistics cannot tell visitors apart. The proxy should also allow a request
+at least 60 seconds, since an assistant answer can take up to 40.
 
 ## Visit statistics
 
@@ -253,8 +287,9 @@ To pull the latest images and restart:
 ```
 
 To pin a specific version (recommended for production), set
-`BACKEND_IMAGE=ghcr.io/rtviii/tubulinxyz:v1.2.0` (and similarly for
-`FRONTEND_IMAGE`) in `.env`.
+`BACKEND_IMAGE=ghcr.io/rtviii/tubulinxyz:0.3.1` (and similarly for
+`FRONTEND_IMAGE`) in `.env`. The tags carry no leading `v`. The two images are
+versioned separately; `.env.example` has the pair that belongs together.
 
 Neo4j data persists in a Docker volume across restarts. Structure profiles
 persist in `TUBETL_DATA_HOST` on the host filesystem.
@@ -266,7 +301,7 @@ make (hydrogen bond, hydrophobic, water bridge, ...). Entries collected by an ol
 image do not have them, so on the first start after the upgrade the `bootstrap`
 service re-runs the Mol* step for every existing entry and re-uploads it
 (`cli.py reextract-contacts --upload`, after its usual collect and upload steps).
-No RCSB downloads are involved. Expect one to two hours for about 800 entries on one
+No RCSB downloads are involved. Allow up to about three hours for 800 entries on one
 worker; the site stays up, each entry leaves the catalogue for a few seconds while it
 is replaced, and "in contact" views fill in as entries are done. The step is
 resumable and a no-op once every entry is current. Progress:
@@ -277,15 +312,16 @@ docker compose logs -f bootstrap | grep -E "Re-extracted|Failed to re-extract|Do
 
 ### Upgrading to 0.3.1: binding means a contact; large entries are removed
 
-Set both image tags in `.env` to 0.3.1 and run `./setup.sh`.
+Set the image tags in `.env` to the ones in `.env.example` (backend 0.3.1, frontend
+0.3.2) and run `./setup.sh`.
 
 From 0.3.1 a ligand or partner protein counts as bound to a chain only where it
 makes at least one typed contact; being within 5 A is no longer enough. On the first
 start the `bootstrap` service adds a contact count to the binding edges already in
 Neo4j (seconds, no downloads). Coming from 0.3.0 that is all. Coming from 0.2.x the
 entries have no typed contacts yet, so binding sites and ligand filters are empty for
-an entry until the re-extraction described above has redone it; they fill in over
-that one to two hours.
+an entry until the re-extraction described above has redone it; they fill in while it
+runs.
 
 Entries with 50 or more polymer chains (lattice and axoneme reconstructions, up to
 1500 chains) are no longer collected: they took hours to extract and held up
@@ -314,6 +350,7 @@ To completely start over:
 curl http://localhost/api/health             # neo4j connectivity
 curl http://localhost/api/bootstrap-status   # init progress (fresh deploy)
 curl http://localhost/api/ingest-status      # last weekly ingestion result
+curl -s 'http://localhost/api/structures?limit=1' | grep -oE '"total_count":[0-9]+'   # entries in the catalogue
 ```
 
 ## Ad-hoc CLI access
@@ -324,7 +361,6 @@ The `ingest` service is a profile-gated container for manual operations:
 docker compose run --rm ingest collect-missing     # fetch new structures from PDB
 docker compose run --rm ingest upload-missing      # push to neo4j
 docker compose run --rm ingest weekly-ingest       # both at once
-docker compose run --rm ingest db-stats            # show database counts
 docker compose run --rm ingest init-db             # re-run schema init (idempotent)
 ```
 
