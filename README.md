@@ -287,9 +287,9 @@ To pull the latest images and restart:
 ```
 
 To pin a specific version (recommended for production), set
-`BACKEND_IMAGE=ghcr.io/rtviii/tubulinxyz:0.3.1` (and similarly for
-`FRONTEND_IMAGE`) in `.env`. The tags carry no leading `v`. The two images are
-versioned separately; `.env.example` has the pair that belongs together.
+`BACKEND_IMAGE=ghcr.io/rtviii/tubulinxyz:0.3.2` (and similarly for
+`FRONTEND_IMAGE`) in `.env`. The tags carry no leading `v`. `.env.example` has the
+pair that belongs together.
 
 Neo4j data persists in a Docker volume across restarts. Structure profiles
 persist in `TUBETL_DATA_HOST` on the host filesystem.
@@ -312,8 +312,8 @@ docker compose logs -f bootstrap | grep -E "Re-extracted|Failed to re-extract|Do
 
 ### Upgrading to 0.3.1: binding means a contact; large entries are removed
 
-Set the image tags in `.env` to the ones in `.env.example` (backend 0.3.1, frontend
-0.3.2) and run `./setup.sh`.
+Set both image tags in `.env` to 0.3.2 and run `./setup.sh`. (0.3.2 is 0.3.1 with small
+fixes; there is no reason to stop at 0.3.1.)
 
 From 0.3.1 a ligand or partner protein counts as bound to a chain only where it
 makes at least one typed contact; being within 5 A is no longer enough. On the first
@@ -350,7 +350,6 @@ To completely start over:
 curl http://localhost/api/health             # neo4j connectivity
 curl http://localhost/api/bootstrap-status   # init progress (fresh deploy)
 curl http://localhost/api/ingest-status      # last weekly ingestion result
-curl -s 'http://localhost/api/structures?limit=1' | grep -oE '"total_count":[0-9]+'   # entries in the catalogue
 ```
 
 ## Ad-hoc CLI access
@@ -361,6 +360,7 @@ The `ingest` service is a profile-gated container for manual operations:
 docker compose run --rm ingest collect-missing     # fetch new structures from PDB
 docker compose run --rm ingest upload-missing      # push to neo4j
 docker compose run --rm ingest weekly-ingest       # both at once
+docker compose run --rm ingest db-stats            # show database counts
 docker compose run --rm ingest init-db             # re-run schema init (idempotent)
 ```
 
